@@ -46,16 +46,52 @@ class Medico extends Model
             ->withTimestamps();
     }
 
+    public function especialidades(): HasMany
+    {
+        return $this->hasMany(MedicoEspecialidad::class, 'medico_id');
+    }
+
     public static function diagnosticosParaEspecialidad(?string $especialidad): array
     {
         $especialidadNormalizada = Str::ascii(Str::lower($especialidad ?? ''));
+        $diagnosticos = [];
 
-        return match ($especialidadNormalizada) {
-            'cardiologia' => ['Hipertensión'],
-            'endocrinologia' => ['Diabetes tipo 2'],
-            'medicina bariatrica' => ['Obesidad'],
-            default => [],
-        };
+        if (Str::contains($especialidadNormalizada, 'cardiologia')) {
+            $diagnosticos[] = 'Hipertensión';
+        }
+        if (Str::contains($especialidadNormalizada, 'endocrinologia')) {
+            $diagnosticos[] = 'Diabetes tipo 2';
+        }
+        if (Str::contains($especialidadNormalizada, 'bariatr')) {
+            $diagnosticos[] = 'Obesidad';
+        }
+
+        return $diagnosticos;
+    }
+
+    public function diagnosticosCompatibles(): array
+    {
+        $especialidades = collect([$this->especialidad])
+            ->merge($this->especialidades->pluck('especialidad'))
+            ->filter()
+            ->implode(', ');
+
+        return self::diagnosticosParaEspecialidad($especialidades);
+    }
+
+    public function getEspecialidadesCompletasAttribute(): string
+    {
+        $especialidadActual = $this->especialidad ?? '';
+        $especialidadNormalizada = Str::ascii(Str::lower($especialidadActual));
+        $adicionales = $this->especialidades
+            ->pluck('especialidad')
+            ->reject(fn (string $especialidad) => Str::contains(
+                $especialidadNormalizada,
+                Str::ascii(Str::lower($especialidad))
+            ))
+            ->all();
+
+        return implode(', ', array_filter(array_merge([$especialidadActual], $adicionales)));
     }
 
     public static function especialidadesParaDiagnostico(?string $diagnostico): array

@@ -26,6 +26,9 @@ class PacientesController extends Controller
             $term = trim($request->buscar);
             $query->where(function ($q) use ($term) {
                 $q->where('diagnostico_principal', 'LIKE', "%{$term}%")
+                    ->orWhereHas('diagnosticos', function ($diagnosticoQuery) use ($term) {
+                        $diagnosticoQuery->where('diagnostico', 'LIKE', "%{$term}%");
+                    })
                     ->orWhere('telefono_emergencia', 'LIKE', "%{$term}%")
                     ->orWhereHas('usuario', function ($uq) use ($term) {
                         $uq->where(DB::raw("CONCAT_WS(' ', primer_nombre, segundo_nombre, apellido_paterno, apellido_materno)"), 'LIKE', "%{$term}%")
@@ -58,7 +61,7 @@ class PacientesController extends Controller
         $totalEstables = Paciente::where('nivel_riesgo', 'Bajo')->count();
 
         // Médicos disponibles para asignación
-        $medicos = Medico::with('usuario')
+        $medicos = Medico::with(['usuario', 'especialidades'])
             ->withCount('pacientes')
             ->whereHas('usuario')
             ->orderBy('pacientes_count')
@@ -67,7 +70,7 @@ class PacientesController extends Controller
         $medicos->each(function (Medico $medico) {
             $medico->setAttribute(
                 'diagnosticos_disponibles',
-                Medico::diagnosticosParaEspecialidad($medico->especialidad)
+                $medico->diagnosticosCompatibles()
             );
         });
         $menorCargaMedica = $medicos->min('pacientes_count');
@@ -90,9 +93,11 @@ class PacientesController extends Controller
      */
     public function store(Request $request)
     {
-        $especialidadesPermitidas = Medico::especialidadesParaDiagnostico(
-            $request->input('diagnostico_principal')
-        );
+        $diagnosticos = $this->submittedDiagnosticos($request);
+        $especialidadesPermitidas = collect($diagnosticos)
+            ->flatMap(fn (string $diagnostico) => Medico::especialidadesParaDiagnostico($diagnostico))
+            ->unique()
+            ->all();
 
         $request->validate([
             'primer_nombre' => 'required|string|max:50',
@@ -107,22 +112,29 @@ class PacientesController extends Controller
                 'required',
                 'integer',
                 'distinct',
-                Rule::exists('medicos', 'id')->whereIn('especialidad', $especialidadesPermitidas),
+                $this->medicoConEspecialidadPermitida($especialidadesPermitidas),
             ],
             'medico_principal_id' => [
                 'required',
                 'integer',
-                Rule::exists('medicos', 'id')->whereIn('especialidad', $especialidadesPermitidas),
+                $this->medicoConEspecialidadPermitida($especialidadesPermitidas),
                 Rule::in($request->input('medico_ids', [])),
             ],
             'fecha_nacimiento' => 'required|date',
             'telefono_emergencia' => 'required|string|max:20',
             'sexo' => 'required|string|in:Masculino,Femenino,Otro',
             'estatura' => 'nullable|numeric|between:0.5,2.5',
-            'diagnostico_principal' => ['required', Rule::in(Medico::DIAGNOSTICOS)],
+            'diagnosticos' => 'nullable|array|min:1',
+            'diagnosticos.*' => ['required', 'string', Rule::in(Medico::DIAGNOSTICOS)],
+            'diagnostico_principal' => [
+                'required_without:diagnosticos',
+                'nullable',
+                Rule::in($diagnosticos ?: Medico::DIAGNOSTICOS),
+            ],
             'nivel_riesgo' => 'required|in:Bajo,Medio,Alto',
         ]);
 
+        $diagnosticoPrincipal = $request->input('diagnostico_principal') ?: $diagnosticos[0];
         $passwordPlano = $request->filled('password')
             ? $request->password
             : 'PAC' . rand(100000, 999999);
@@ -149,9 +161,10 @@ class PacientesController extends Controller
                 'telefono_emergencia' => $request->telefono_emergencia,
                 'sexo' => $request->sexo,
                 'estatura' => $request->estatura ?? 1.70,
-                'diagnostico_principal' => $request->diagnostico_principal,
+                'diagnostico_principal' => $diagnosticoPrincipal,
                 'nivel_riesgo' => $request->nivel_riesgo,
             ]);
+            $this->saveDiagnosticos($paciente, $diagnosticos, $diagnosticoPrincipal);
 
             $asignaciones = collect($request->input('medico_ids'))
                 ->mapWithKeys(fn ($medicoId) => [
@@ -193,7 +206,7 @@ class PacientesController extends Controller
      */
     public function show($id)
     {
-        $paciente = Paciente::with(['usuario', 'medico.usuario', 'medicos.usuario', 'ultimaMetrica'])->findOrFail($id);
+        $paciente = Paciente::with(['usuario', 'medico.usuario', 'medicos.usuario', 'diagnosticos', 'ultimaMetrica'])->findOrFail($id);
         $medicoPrincipal = $paciente->medicos->first(fn ($medico) => (bool) $medico->pivot->es_principal)
             ?? $paciente->medico;
 
@@ -215,7 +228,7 @@ class PacientesController extends Controller
                     return [
                         'id' => $medico->id,
                         'nombre_completo' => $medico->nombre_completo,
-                        'especialidad' => $medico->especialidad,
+                        'especialidad' => $medico->especialidades_completas,
                         'es_principal' => (bool) ($medico->pivot->es_principal ?? false),
                     ];
                 })->values(),
@@ -224,6 +237,7 @@ class PacientesController extends Controller
                 'sexo' => $paciente->sexo,
                 'estatura' => $paciente->estatura,
                 'diagnostico_principal' => $paciente->diagnostico_principal,
+                'diagnosticos' => $paciente->diagnosticos->pluck('diagnostico')->values(),
                 'nivel_riesgo' => $paciente->nivel_riesgo,
                 'edad' => \Carbon\Carbon::parse($paciente->fecha_nacimiento)->age,
                 'created_at' => $paciente->created_at ? $paciente->created_at->format('d/m/Y') : '',
@@ -238,9 +252,11 @@ class PacientesController extends Controller
     {
         $paciente = Paciente::with('usuario')->findOrFail($id);
         $usuario = $paciente->usuario;
-        $especialidadesPermitidas = Medico::especialidadesParaDiagnostico(
-            $request->input('diagnostico_principal')
-        );
+        $diagnosticos = $this->submittedDiagnosticos($request);
+        $especialidadesPermitidas = collect($diagnosticos)
+            ->flatMap(fn (string $diagnostico) => Medico::especialidadesParaDiagnostico($diagnostico))
+            ->unique()
+            ->all();
 
         $request->validate([
             'primer_nombre' => 'required|string|max:50',
@@ -261,22 +277,29 @@ class PacientesController extends Controller
                 'required',
                 'integer',
                 'distinct',
-                Rule::exists('medicos', 'id')->whereIn('especialidad', $especialidadesPermitidas),
+                $this->medicoConEspecialidadPermitida($especialidadesPermitidas),
             ],
             'medico_principal_id' => [
                 'required',
                 'integer',
-                Rule::exists('medicos', 'id')->whereIn('especialidad', $especialidadesPermitidas),
+                $this->medicoConEspecialidadPermitida($especialidadesPermitidas),
                 Rule::in($request->input('medico_ids', [])),
             ],
             'fecha_nacimiento' => 'required|date',
             'telefono_emergencia' => 'required|string|max:20',
             'sexo' => 'required|string|in:Masculino,Femenino,Otro',
             'estatura' => 'nullable|numeric|between:0.5,2.5',
-            'diagnostico_principal' => ['required', Rule::in(Medico::DIAGNOSTICOS)],
+            'diagnosticos' => 'nullable|array|min:1',
+            'diagnosticos.*' => ['required', 'string', Rule::in(Medico::DIAGNOSTICOS)],
+            'diagnostico_principal' => [
+                'required_without:diagnosticos',
+                'nullable',
+                Rule::in($diagnosticos ?: Medico::DIAGNOSTICOS),
+            ],
             'nivel_riesgo' => 'required|in:Bajo,Medio,Alto',
         ]);
 
+        $diagnosticoPrincipal = $request->input('diagnostico_principal') ?: $diagnosticos[0];
         DB::beginTransaction();
         try {
             // Actualizar Usuario
@@ -302,9 +325,10 @@ class PacientesController extends Controller
                 'telefono_emergencia' => $request->telefono_emergencia,
                 'sexo' => $request->sexo,
                 'estatura' => $request->estatura ?? $paciente->estatura,
-                'diagnostico_principal' => $request->diagnostico_principal,
+                'diagnostico_principal' => $diagnosticoPrincipal,
                 'nivel_riesgo' => $request->nivel_riesgo,
             ]);
+            $this->saveDiagnosticos($paciente, $diagnosticos, $diagnosticoPrincipal);
 
             $asignaciones = collect($request->input('medico_ids'))
                 ->mapWithKeys(fn ($medicoId) => [
@@ -384,5 +408,39 @@ class PacientesController extends Controller
                 ->back()
                 ->with('error', 'Error al procesar la solicitud: ' . $e->getMessage());
         }
+    }
+
+    private function submittedDiagnosticos(Request $request): array
+    {
+        $diagnosticos = $request->input('diagnosticos');
+        if (!is_array($diagnosticos) || $diagnosticos === []) {
+            $diagnosticos = [$request->input('diagnostico_principal')];
+        }
+
+        return array_values(array_unique(array_filter($diagnosticos, 'is_string')));
+    }
+
+    private function saveDiagnosticos(Paciente $paciente, array $diagnosticos, string $principal): void
+    {
+        $paciente->diagnosticos()->delete();
+        $paciente->diagnosticos()->createMany(
+            array_map(fn (string $diagnostico) => [
+                'diagnostico' => $diagnostico,
+                'es_principal' => $diagnostico === $principal,
+            ], $diagnosticos)
+        );
+    }
+
+    private function medicoConEspecialidadPermitida(array $especialidadesPermitidas): \Illuminate\Validation\Rules\Exists
+    {
+        return Rule::exists('medicos', 'id')->where(function ($query) use ($especialidadesPermitidas) {
+            $query->whereIn('especialidad', $especialidadesPermitidas)
+                ->orWhereIn(
+                    'id',
+                    DB::table('medico_especialidades')
+                        ->select('medico_id')
+                        ->whereIn('especialidad', $especialidadesPermitidas)
+                );
+        });
     }
 }

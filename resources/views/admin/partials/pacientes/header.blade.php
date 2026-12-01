@@ -35,9 +35,9 @@
             </div>
         </form>
 
-        <button type="button" id="addPatientBtn" class="btn-primary btn-add-patient">
+        {{-- <button type="button" id="addPatientBtn" class="btn-primary btn-add-patient">
             <i class="fa-solid fa-user-plus"></i>
             <span>Nuevo Paciente</span>
-        </button>
+        </button> --}}
     </div>
 </div>

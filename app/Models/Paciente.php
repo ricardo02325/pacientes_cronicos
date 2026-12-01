@@ -58,6 +58,14 @@ class Paciente extends Model
     }
 
     /**
+     * Diagnósticos asociados al paciente, incluido el principal.
+     */
+    public function diagnosticos(): HasMany
+    {
+        return $this->hasMany(PacienteDiagnostico::class, 'paciente_id');
+    }
+
+    /**
      * Último registro de métricas.
      */
     public function ultimaMetrica(): HasOne

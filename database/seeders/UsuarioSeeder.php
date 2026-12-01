@@ -53,6 +53,8 @@ class UsuarioSeeder extends Seeder
                 'observaciones' => 'Especialista a cargo del programa de monitoreo crónico.',
             ]
         );
+        $medico->especialidades()->firstOrCreate(['especialidad' => 'Endocrinología']);
+        $medico->especialidades()->firstOrCreate(['especialidad' => 'Medicina Bariátrica']);
 
         // 3. Crear Pacientes de ejemplo
         $pacientesData = [

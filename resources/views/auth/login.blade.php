@@ -129,7 +129,7 @@
             </form>
 
             <!-- Footer Informativo con accesos directos para pruebas -->
-            <div class="login-footer">
+            {{-- <div class="login-footer">
                 <div class="footer-roles">
                     <button type="button" class="role-pill" id="fillAdminBtn" style="border:none; cursor:pointer;" title="Rellenar credenciales de Administrador">
                         <i class="fa-solid fa-user-shield"></i> Administrador demo
@@ -141,7 +141,7 @@
                 <p class="footer-hint">
                     Haz clic en cualquiera de los roles para autocompletar las credenciales de prueba.
                 </p>
-            </div>
+            </div> --}}
 
         </div>
     </div>

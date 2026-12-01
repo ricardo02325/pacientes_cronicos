@@ -99,14 +99,17 @@
 
                 <div class="form-grid-2">
                     <div class="form-group-custom" style="grid-column: span 2;">
-                        <label class="modal-label" for="edit_diagnostico_principal">Diagnóstico Principal / Condición Crónica <span class="required-star">*</span></label>
-                        <select id="edit_diagnostico_principal" name="diagnostico_principal" class="modal-select" required>
-                            <option value="" disabled selected hidden>Selecciona una condición...</option>
-                            <option value="Hipertensión" data-diagnostico>Hipertensión</option>
-                            <option value="Diabetes tipo 2" data-diagnostico>Diabetes tipo 2</option>
-                            <option value="Obesidad" data-diagnostico>Obesidad</option>
-                        </select>
-                        <span class="field-hint" id="editDiagnosisHint">Elige el diagnóstico para filtrar los médicos compatibles.</span>
+                        <label class="modal-label">Enfermedades crónicas <span class="required-star">*</span></label>
+                        <input type="hidden" id="edit_diagnostico_principal" name="diagnostico_principal">
+                        <div id="editDiagnosticos" style="display: flex; flex-wrap: wrap; gap: 12px;">
+                            @foreach(\App\Models\Medico::DIAGNOSTICOS as $diagnostico)
+                                <label style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <input type="checkbox" name="diagnosticos[]" value="{{ $diagnostico }}">
+                                    {{ $diagnostico }}
+                                </label>
+                            @endforeach
+                        </div>
+                        <span class="field-hint" id="editDiagnosisHint">Selecciona una o más enfermedades para filtrar los médicos compatibles.</span>
                     </div>
 
                     <div class="form-group-custom doctor-assignment" style="grid-column: span 2;">
@@ -114,7 +117,7 @@
                             <span class="modal-label">Médicos asignados <span class="required-star">*</span></span>
                             <span class="doctor-selection-count" id="editDoctorSelectionCount">0 seleccionados</span>
                         </div>
-                        <span class="field-hint">Elige un diagnóstico para ver los médicos compatibles; se sugieren primero los de menor carga.</span>
+                        <span class="field-hint">Se muestran médicos compatibles con al menos una enfermedad seleccionada; se sugieren primero los de menor carga.</span>
                         <div class="doctor-assignment-tools">
                             <input type="search" id="editDoctorSearch" class="modal-input doctor-search" placeholder="Buscar por nombre o especialidad" autocomplete="off">
                             <div class="doctor-assignment-actions">
@@ -123,7 +126,7 @@
                             </div>
                         </div>
                         <div class="doctor-assignment-list" id="editDoctorAssignmentList">
-                            <p class="doctor-assignment-empty" id="editDoctorFilterEmpty">Selecciona un diagnóstico para ver médicos compatibles.</p>
+                            <p class="doctor-assignment-empty" id="editDoctorFilterEmpty">Selecciona una o más enfermedades para ver médicos compatibles.</p>
                             @forelse($medicos ?? [] as $doc)
                                 <div class="doctor-option" data-diagnosticos="{{ json_encode($doc->diagnosticos_disponibles) }}" data-pacientes="{{ $doc->pacientes_count }}" hidden>
                                     <label class="doctor-option-select" for="edit_doctor_{{ $doc->id }}">
@@ -133,7 +136,7 @@
                                                 <strong>Dr(a). {{ $doc->nombre_completo }}</strong>
                                                 <span class="doctor-load-badge" hidden>Menor carga</span>
                                             </span>
-                                            <small>{{ $doc->especialidad }} · {{ $doc->turno }} · {{ $doc->estado }}</small>
+                                            <small>{{ $doc->especialidades_completas }} · {{ $doc->turno }} · {{ $doc->estado }}</small>
                                             <span class="doctor-load-indicator">
                                                 <span>{{ $doc->pacientes_count }} {{ $doc->pacientes_count === 1 ? 'paciente' : 'pacientes' }} asignados</span>
                                                 <span class="doctor-load-track" aria-hidden="true">

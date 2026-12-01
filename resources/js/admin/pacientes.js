@@ -153,19 +153,24 @@ document.addEventListener("DOMContentLoaded", () => {
         "editPatientForm",
     );
 
-    const setupDiagnosisFilter = (diagnosisId, hintId, doctorListId, emptyId, assignment) => {
-        const diagnosis = document.getElementById(diagnosisId);
+    const setupDiagnosisFilter = (diagnosisListId, principalId, hintId, doctorListId, emptyId, assignment, formId) => {
+        const diagnosisList = document.getElementById(diagnosisListId);
+        const principal = document.getElementById(principalId);
         const hint = document.getElementById(hintId);
         const doctorList = document.getElementById(doctorListId);
-        if (!diagnosis || !doctorList) return;
+        if (!diagnosisList || !principal || !doctorList) return;
         const emptyMessage = document.getElementById(emptyId);
         const options = [...doctorList.querySelectorAll(".doctor-option")];
+        const diagnosisInputs = [...diagnosisList.querySelectorAll('input[name="diagnosticos[]"]')];
 
         const update = () => {
-            const selectedDiagnosis = diagnosis.value;
+            const selectedDiagnoses = diagnosisInputs.filter((input) => input.checked).map((input) => input.value);
+            if (!selectedDiagnoses.includes(principal.value)) {
+                principal.value = selectedDiagnoses[0] || "";
+            }
             const compatibleOptions = options.filter((option) => {
                 const diagnoses = JSON.parse(option.dataset.diagnosticos || "[]");
-                const compatible = Boolean(selectedDiagnosis) && diagnoses.includes(selectedDiagnosis);
+                const compatible = selectedDiagnoses.some((diagnosis) => diagnoses.includes(diagnosis));
                 option.dataset.diagnosisMatch = compatible ? "true" : "false";
                 if (!compatible) {
                     option.querySelector(".doctor-assignment-checkbox").checked = false;
@@ -188,7 +193,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             assignment?.update();
             const checkedPrincipal = doctorList.querySelector('input[name="medico_principal_id"]:checked');
-            if (selectedDiagnosis && !checkedPrincipal && compatibleOptions.length) {
+            if (selectedDiagnoses.length && !checkedPrincipal && compatibleOptions.length) {
                 const selectedOption = compatibleOptions.find(
                     (option) => option.querySelector(".doctor-assignment-checkbox").checked,
                 ) || compatibleOptions[0];
@@ -200,44 +205,74 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             if (hint) {
-                hint.textContent = !selectedDiagnosis
-                    ? "Elige el diagnóstico para filtrar los médicos compatibles."
+                hint.textContent = !selectedDiagnoses.length
+                    ? "Selecciona una o más enfermedades para filtrar los médicos compatibles."
                     : compatibleOptions.length
-                        ? "Médicos filtrados por diagnóstico; los de menor carga están marcados."
-                        : "No hay médicos registrados para este diagnóstico.";
+                        ? "Médicos compatibles con al menos una enfermedad; los de menor carga están marcados."
+                        : "No hay médicos registrados para las enfermedades seleccionadas.";
             }
             if (emptyMessage) {
                 emptyMessage.hidden = compatibleOptions.length > 0;
-                emptyMessage.textContent = selectedDiagnosis
-                    ? "No hay médicos registrados para este diagnóstico."
-                    : "Selecciona un diagnóstico para ver médicos compatibles.";
+                emptyMessage.textContent = selectedDiagnoses.length
+                    ? "No hay médicos registrados para las enfermedades seleccionadas."
+                    : "Selecciona una o más enfermedades para ver médicos compatibles.";
             }
         };
 
-        diagnosis.addEventListener("change", update);
+        diagnosisInputs.forEach((input) => input.addEventListener("change", update));
+        document.getElementById(formId)?.addEventListener("submit", (event) => {
+            if (diagnosisInputs.some((input) => input.checked)) return;
+
+            event.preventDefault();
+            if (diagnosisInputs[0]) {
+                diagnosisInputs[0].setCustomValidity("Selecciona al menos una enfermedad.");
+                diagnosisInputs[0].reportValidity();
+            }
+        });
+        diagnosisInputs.forEach((input) => input.addEventListener("change", () => {
+            diagnosisInputs.forEach((item) => item.setCustomValidity(""));
+        }));
         update();
         return {
             update,
             reset() {
-                diagnosis.value = "";
+                diagnosisInputs.forEach((input) => {
+                    input.checked = false;
+                    input.setCustomValidity("");
+                });
+                principal.value = "";
+                update();
+            },
+            setSelection(values, primaryDiagnosis) {
+                const selected = values.map(String);
+                diagnosisInputs.forEach((input) => {
+                    input.checked = selected.includes(input.value);
+                });
+                principal.value = selected.includes(String(primaryDiagnosis || ""))
+                    ? String(primaryDiagnosis)
+                    : selected[0] || "";
                 update();
             },
         };
     };
 
     const createDiagnosisFilter = setupDiagnosisFilter(
+        "createDiagnosticos",
         "diagnostico_principal",
         "createDiagnosisHint",
         "createDoctorAssignmentList",
         "createDoctorFilterEmpty",
         createDoctorAssignment,
+        "patientForm",
     );
     const editDiagnosisFilter = setupDiagnosisFilter(
+        "editDiagnosticos",
         "edit_diagnostico_principal",
         "editDiagnosisHint",
         "editDoctorAssignmentList",
         "editDoctorFilterEmpty",
         editDoctorAssignment,
+        "editPatientForm",
     );
 
     if (addPatientBtn && modalOverlay) {
@@ -320,7 +355,10 @@ document.addEventListener("DOMContentLoaded", () => {
             );
             document.getElementById("edit_estatura").value = p.estatura || "";
             document.getElementById("edit_nivel_riesgo").value = p.nivel_riesgo || "Bajo";
-            document.getElementById("edit_diagnostico_principal").value = p.diagnostico_principal || "";
+            editDiagnosisFilter?.setSelection(
+                p.diagnosticos?.length ? p.diagnosticos : [p.diagnostico_principal].filter(Boolean),
+                p.diagnostico_principal,
+            );
             editDiagnosisFilter?.update();
             document.getElementById("edit_password").value = "";
 
@@ -386,7 +424,9 @@ document.addEventListener("DOMContentLoaded", () => {
             document.getElementById("view_medicos").textContent = (p.medicos || [])
                 .map((doctor) => `Dr(a). ${doctor.nombre_completo}${doctor.es_principal ? " (Principal)" : ""}`)
                 .join(" · ") || "Sin médicos asignados";
-            document.getElementById("view_diagnostico").textContent = p.diagnostico_principal;
+            document.getElementById("view_diagnostico").textContent = (p.diagnosticos || [p.diagnostico_principal])
+                .filter(Boolean)
+                .join(" · ");
 
             // Badges
             const badgeRiesgo = document.getElementById("view_badge_riesgo");

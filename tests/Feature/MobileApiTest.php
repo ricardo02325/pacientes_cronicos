@@ -3,9 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Metrica;
-use App\Models\Role;
 use App\Models\Usuario;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class MobileApiTest extends TestCase
@@ -32,6 +32,7 @@ class MobileApiTest extends TestCase
      */
     public function test_paciente_puede_auto_registrarse_desde_la_app(): void
     {
+        $this->ensurePatientRoleExists();
         $email = 'paciente_test_' . time() . '@example.com';
 
         $payload = [
@@ -46,7 +47,8 @@ class MobileApiTest extends TestCase
             'telefono_emergencia'   => '5551234567',
             'sexo'                  => 'Masculino',
             'estatura'              => 1.75,
-            'diagnostico_principal' => 'Hipertensión',
+            'diagnosticos'          => ['Hipertensión', 'Diabetes tipo 2'],
+            'diagnostico_principal' => 'Diabetes tipo 2',
         ];
 
         $response = $this->postJson('/api/v1/auth/register-paciente', $payload);
@@ -61,8 +63,11 @@ class MobileApiTest extends TestCase
                     'usuario' => ['id', 'nombre_completo', 'email', 'rol_id'],
                     'paciente'
                 ]
-            ]);
+            ])
+            ->assertJsonPath('data.paciente.diagnosticos.0.diagnostico', 'Hipertensión')
+            ->assertJsonPath('data.paciente.diagnosticos.1.diagnostico', 'Diabetes tipo 2');
 
+        $pacienteId = $response->json('data.paciente.id');
         $this->assertDatabaseHas('usuarios', [
             'email'  => $email,
             'rol_id' => 3,
@@ -71,6 +76,17 @@ class MobileApiTest extends TestCase
         $this->assertDatabaseHas('pacientes', [
             'sexo'     => 'Masculino',
             'estatura' => 1.75,
+            'diagnostico_principal' => 'Diabetes tipo 2',
+        ]);
+        $this->assertDatabaseHas('paciente_diagnosticos', [
+            'paciente_id' => $pacienteId,
+            'diagnostico' => 'Hipertensión',
+            'es_principal' => false,
+        ]);
+        $this->assertDatabaseHas('paciente_diagnosticos', [
+            'paciente_id' => $pacienteId,
+            'diagnostico' => 'Diabetes tipo 2',
+            'es_principal' => true,
         ]);
     }
 
@@ -98,6 +114,7 @@ class MobileApiTest extends TestCase
      */
     public function test_paciente_puede_iniciar_sesion_y_registrar_metrica(): void
     {
+        $this->ensurePatientRoleExists();
         $email = 'paciente_metricas_' . time() . '@example.com';
 
         // 1. Registrar
@@ -155,5 +172,16 @@ class MobileApiTest extends TestCase
 
         $logoutResponse->assertStatus(200)
             ->assertJson(['success' => true]);
+    }
+
+    private function ensurePatientRoleExists(): void
+    {
+        DB::table('roles')->insertOrIgnore([
+            'id' => 3,
+            'nombre' => 'Paciente',
+            'descripcion' => 'Registro de métricas personales y consulta de historial',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 }

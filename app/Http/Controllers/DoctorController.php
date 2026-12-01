@@ -16,7 +16,7 @@ class DoctorController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Medico::with(['usuario', 'pacientes'])
+        $query = Medico::with(['usuario', 'pacientes', 'especialidades'])
             ->withCount('pacientes')
             ->whereHas('usuario');
 
@@ -145,7 +145,7 @@ class DoctorController extends Controller
      */
     public function show($id)
     {
-        $medico = Medico::with(['usuario', 'pacientes.usuario'])->withCount('pacientes')->findOrFail($id);
+        $medico = Medico::with(['usuario', 'pacientes.usuario', 'especialidades'])->withCount('pacientes')->findOrFail($id);
 
         return response()->json([
             'success' => true,
@@ -161,6 +161,7 @@ class DoctorController extends Controller
                 'estado' => $medico->usuario->estado,
                 'cedula_profesional' => $medico->cedula_profesional,
                 'especialidad' => $medico->especialidad,
+                'especialidades' => $medico->especialidades->pluck('especialidad')->values(),
                 'telefono' => $medico->telefono,
                 'consultorio' => $medico->consultorio,
                 'turno' => $medico->turno,

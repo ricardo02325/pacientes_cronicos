@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Medico;
 use App\Models\Paciente;
 use App\Models\Usuario;
 use Illuminate\Http\JsonResponse;
@@ -10,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class AuthController extends Controller
 {
@@ -18,6 +20,14 @@ class AuthController extends Controller
      */
     public function registerPaciente(Request $request): JsonResponse
     {
+        $diagnosticosSolicitados = $request->input('diagnosticos');
+        $diagnosticosPermitidos = is_array($diagnosticosSolicitados)
+            ? array_values(array_intersect(
+                array_filter($diagnosticosSolicitados, 'is_string'),
+                Medico::DIAGNOSTICOS
+            ))
+            : Medico::DIAGNOSTICOS;
+
         $validator = Validator::make($request->all(), [
             // Datos de la cuenta de usuario
             'primer_nombre'        => 'required|string|max:50',
@@ -32,7 +42,13 @@ class AuthController extends Controller
             'telefono_emergencia'  => 'required|string|max:20',
             'sexo'                 => 'required|string|in:Masculino,Femenino,Otro',
             'estatura'             => 'required|numeric|between:0.50,2.60',
-            'diagnostico_principal'=> 'required|in:Hipertensión,Diabetes tipo 2,Obesidad',
+            'diagnosticos'         => 'sometimes|required|array|min:1',
+            'diagnosticos.*'       => ['required', 'string', Rule::in(Medico::DIAGNOSTICOS)],
+            'diagnostico_principal'=> [
+                'required_without:diagnosticos',
+                'nullable',
+                Rule::in($diagnosticosPermitidos),
+            ],
             'medico_id'            => 'nullable|exists:medicos,id',
         ], [
             'email.unique'          => 'Este correo electrónico ya se encuentra registrado.',
@@ -43,6 +59,13 @@ class AuthController extends Controller
             'diagnostico_principal.in' => 'El diagnóstico debe ser Hipertensión, Diabetes tipo 2 u Obesidad.',
         ]);
 
+        $validator->after(function ($validator) use ($request, $diagnosticosSolicitados) {
+            $principal = $request->input('diagnostico_principal');
+            if (is_array($diagnosticosSolicitados) && $principal && !in_array($principal, $diagnosticosSolicitados, true)) {
+                $validator->errors()->add('diagnostico_principal', 'El diagnóstico principal debe estar entre los diagnósticos seleccionados.');
+            }
+        });
+
         if ($validator->fails()) {
             return response()->json([
                 'success' => false,
@@ -51,8 +74,13 @@ class AuthController extends Controller
             ], 422);
         }
 
+        $diagnosticos = is_array($diagnosticosSolicitados)
+            ? array_values(array_unique(array_filter($diagnosticosSolicitados, 'is_string')))
+            : [$request->input('diagnostico_principal')];
+        $diagnosticoPrincipal = $request->input('diagnostico_principal') ?: $diagnosticos[0];
+
         try {
-            $data = DB::transaction(function () use ($request) {
+            $data = DB::transaction(function () use ($request, $diagnosticos, $diagnosticoPrincipal) {
                 // 1. Crear el usuario con rol de Paciente (rol_id = 3)
                 $usuario = Usuario::create([
                     'primer_nombre'    => $request->primer_nombre,
@@ -74,9 +102,15 @@ class AuthController extends Controller
                     'telefono_emergencia'  => $request->telefono_emergencia,
                     'sexo'                 => $request->sexo,
                     'estatura'             => $request->estatura,
-                    'diagnostico_principal'=> $request->diagnostico_principal,
+                    'diagnostico_principal'=> $diagnosticoPrincipal,
                     'nivel_riesgo'         => 'Bajo',
                 ]);
+                $paciente->diagnosticos()->createMany(
+                    array_map(fn (string $diagnostico) => [
+                        'diagnostico' => $diagnostico,
+                        'es_principal' => $diagnostico === $diagnosticoPrincipal,
+                    ], $diagnosticos)
+                );
 
                 if ($request->filled('medico_id')) {
                     $paciente->medicos()->sync([
@@ -89,7 +123,7 @@ class AuthController extends Controller
 
                 return [
                     'usuario'  => $usuario,
-                    'paciente' => $paciente->load('medico.usuario', 'medicos.usuario'),
+                    'paciente' => $paciente->load('medico.usuario', 'medicos.usuario', 'diagnosticos'),
                     'token'    => $token,
                 ];
             });
@@ -158,7 +192,7 @@ class AuthController extends Controller
         $usuario->update(['ultimo_acceso' => now()]);
 
         // Cargar perfiles asociados
-        $usuario->load(['rol', 'paciente.medico.usuario', 'medico']);
+        $usuario->load(['rol', 'paciente.medico.usuario', 'paciente.diagnosticos', 'medico']);
 
         $deviceName = $request->device_name ?? 'mobile_app';
         $token = $usuario->createToken($deviceName)->plainTextToken;
@@ -187,7 +221,7 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         $usuario = $request->user();
-        $usuario->load(['rol', 'paciente.medico.usuario', 'medico']);
+        $usuario->load(['rol', 'paciente.medico.usuario', 'paciente.diagnosticos', 'medico']);
 
         return response()->json([
             'success' => true,

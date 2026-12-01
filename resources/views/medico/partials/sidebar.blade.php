@@ -15,7 +15,7 @@
         </div>
         <div class="user-meta-mini">
             <span class="user-name-mini">Dr(a). {{ auth()->user()->nombre_completo ?? 'Médico' }}</span>
-            <span class="user-role-mini">{{ auth()->user()->medico->especialidad ?? 'Especialista' }}</span>
+            <span class="user-role-mini">{{ auth()->user()->medico->especialidades_completas ?? 'Especialista' }}</span>
         </div>
     </div>
 

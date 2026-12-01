@@ -13,7 +13,7 @@ class MedicoApiController extends Controller
      */
     public function index(): JsonResponse
     {
-        $medicos = Medico::with(['usuario' => function ($query) {
+        $medicos = Medico::with(['especialidades', 'usuario' => function ($query) {
             $query->where('estado', 'Activo');
         }])
         ->whereHas('usuario', function ($query) {
@@ -25,6 +25,7 @@ class MedicoApiController extends Controller
                 'id'                 => $medico->id,
                 'nombre_completo'    => 'Dr(a). ' . ($medico->usuario ? $medico->usuario->nombre_completo : 'Médico'),
                 'especialidad'       => $medico->especialidad,
+                'especialidades'     => $medico->especialidades->pluck('especialidad')->values(),
                 'cedula_profesional' => $medico->cedula_profesional,
                 'consultorio'        => $medico->consultorio,
                 'turno'              => $medico->turno,

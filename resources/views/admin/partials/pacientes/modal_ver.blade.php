@@ -55,7 +55,7 @@
                 </div>
 
                 <div class="info-card-item" style="grid-column: span 2; background: #eff6ff; border-color: #bfdbfe;">
-                    <span class="info-item-label" style="color: #1e40af;"><i class="fa-solid fa-notes-medical"></i> Diagnóstico Principal</span>
+                    <span class="info-item-label" style="color: #1e40af;"><i class="fa-solid fa-notes-medical"></i> Enfermedades crónicas</span>
                     <span class="info-item-val" id="view_diagnostico" style="color: #1e3a8a; font-weight: 600;">-</span>
                 </div>
             </div>

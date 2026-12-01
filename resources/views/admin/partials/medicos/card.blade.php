@@ -37,7 +37,7 @@
                 Dr(a). {{ $medico->nombre_completo }}
             </h3>
             <span class="doctor-specialty-badge">
-                <i class="fa-solid fa-user-doctor"></i> {{ $medico->especialidad }}
+                <i class="fa-solid fa-user-doctor"></i> {{ $medico->especialidades_completas }}
             </span>
         </div>
     </div>

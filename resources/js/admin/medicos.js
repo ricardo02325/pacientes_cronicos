@@ -74,7 +74,10 @@ document.addEventListener("DOMContentLoaded", () => {
             document.getElementById("edit_doc_telefono").value = doc.telefono || "";
             document.getElementById("edit_doc_estado").value = doc.estado || "Activo";
             document.getElementById("edit_doc_cedula").value = doc.cedula_profesional || "";
-            document.getElementById("edit_doc_especialidad").value = doc.especialidad || "";
+            const specialtySelect = document.getElementById("edit_doc_especialidad");
+            const availableSpecialties = [...specialtySelect.options].map((option) => option.value);
+            specialtySelect.value = [doc.especialidad, ...(doc.especialidades || [])]
+                .find((specialty) => availableSpecialties.includes(specialty)) || "";
             document.getElementById("edit_doc_turno").value = doc.turno || "Matutino";
             document.getElementById("edit_doc_consultorio").value = doc.consultorio || "";
             document.getElementById("edit_doc_observaciones").value = doc.observaciones || "";
